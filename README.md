@@ -1,86 +1,190 @@
 # Сервис заметок
 
-Небольшое API для текстовых заметок на .NET 8. Сделано для контрольной точки
-по контейнерам, названия полей и формат ответов взяты из api-plan.md — это
-зафиксированная тема проекта.
+Небольшая система для личных заметок. Пользователь создаёт заметки с заголовком, текстом и тегами, ищет по тексту и тегам, а также выгружает всё в Markdown.
 
-## Что умеет API
+В первой версии был один сервис на ASP.NET Core с данными в памяти. Для финальной контрольной точки я разделила его на три сервиса и добавила PostgreSQL. Старый одиночный `Program.cs` и `Dockerfile` в корне больше не используются, весь код лежит в `services/`.
 
-- GET /health — возвращает OK, простая проверка что сервис жив
-- GET /notes — все заметки списком
-- GET /notes/{id} — одна заметка по номеру, если её нет — 404
+## Что делает система
 
-Данные пока лежат в памяти процесса: перезапустил контейнер — список вернулся
-к исходному. База (по плану это EF Core и SQLite) подключится следующим
-этапом, для этой КТ хватает и такого варианта.
+Минимальный сценарий:
 
-Поля заметки в JSON: id, title, text, created_at — как в api-plan.md.
+1. Пользователь открывает список заметок.
+2. Создаёт заметку «План на неделю» с тегами `работа` и `планы`.
+3. Ищет заметки по слову «API».
+4. Смотрит заметки с тегом `идеи`.
+5. Выгружает все заметки в Markdown.
 
-## Из чего состоит проект
+## Сервисы
 
-Program.cs — сам API, весь в одном файле (minimal API);
-NotesService.csproj — проект .NET 8;
-Dockerfile — многоступенчатая сборка: первый этап компилируем в образе с SDK,
-затем в образ только с рантаймом переносим опубликованное приложение;
-.dockerignore — чтобы bin, obj и md не попадали в контекст сборки;
-api-plan.md и project-notes.md — документация по теме;
-README.md — этот файл.
+| Сервис | Порт | Ответственность |
+|---|---:|---|
+| `notes-api` | 8091 | Основной сервис: заметки, теги, CRUD, хранение в PostgreSQL |
+| `search-api` | 8092 | Поиск по заголовку, тексту и тегам. Данные получает у `notes-api` по HTTP |
+| `export-api` | 8093 | Экспорт в Markdown и JSON. Данные получает у `notes-api` по HTTP |
+| `db` | 5432 внутри сети | PostgreSQL 16, том `db_data` |
 
-## Сборка и запуск
+`search-api` и `export-api` не ходят в базу напрямую. Они обращаются к `notes-api`, поэтому взаимодействие сервисов видно в Docker-сети.
 
-Нужен Docker Desktop с запущенным движком (в трее пишет Engine running).
+## Архитектура C4
 
-Собираю образ:
+Подробная схема лежит в `docs/architecture.drawio`, экспорт — `docs/architecture.png`.
 
-docker build -t notes-service .
+### Context
 
-Запускаю контейнер, пробрасываю порт 8080 наружу:
+Пользователь работает с системой личных заметок. Система хранит данные в PostgreSQL. Внешних интеграций нет.
 
-docker run -d -p 8080:8080 --name notes-service-container notes-service
+### Container
 
-Проверяю API через curl (в браузере по адресу localhost:8080 тоже откроется):
+- `notes-api` — ASP.NET Core Web API, работает с PostgreSQL через Npgsql.
+- `search-api` — ASP.NET Core Web API, ищет по данным `notes-api`.
+- `export-api` — ASP.NET Core Web API, формирует Markdown/JSON по данным `notes-api`.
+- `db` — PostgreSQL 16 с томом `db_data`.
 
-curl http://localhost:8080/health
-curl http://localhost:8080/notes
-curl http://localhost:8080/notes/2
+Связи:
 
-## Реальные выводы
+- пользователь → `notes-api`, `search-api`, `export-api` по HTTP;
+- `notes-api` → `db` по протоколу PostgreSQL;
+- `search-api` → `notes-api` по HTTP;
+- `export-api` → `notes-api` по HTTP.
 
-Сборка прошла без ошибок, хвост вывода docker build:
+### Component
 
-#13 6.779   NotesService -> /app/bin/Release/net8.0/NotesService.dll
-#13 6.868   NotesService -> /app/out/
-#15 naming to docker.io/library/notes-service:latest
-#15 DONE 11.2s
+`notes-api`:
 
-Команда docker run вернула ID контейнера:
+- endpoints `/notes`, `/notes/{id}`;
+- слой работы с PostgreSQL;
+- хранение тегов в `TEXT[]`.
 
-63333c619452a7976664549b533ec72f1a17dd804f4ffd52a017b78a54f4727b
+`search-api`:
 
-docker ps — контейнер поднят, порт проброшен:
+- HTTP-клиент к `notes-api`;
+- поиск по заголовку, тексту и тегам;
+- короткий фрагмент текста в результате.
 
-CONTAINER ID   IMAGE           COMMAND                  CREATED        STATUS        PORTS                                          NAMES
-63333c619452   notes-service   "dotnet NotesService…"   7 seconds ago   Up 3 seconds   0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp   notes-service-container
+`export-api`:
 
-curl http://localhost:8080/notes:
+- HTTP-клиент к `notes-api`;
+- сборка Markdown;
+- экспорт одной заметки или всех заметок.
 
-[{"id":1,"title":"Покупки","text":"Молоко, хлеб, кофе","created_at":"2026-10-27T00:00:00"},{"id":2,"title":"Идеи для проекта","text":"Сделать API заметок и собрать его в Docker","created_at":"2026-10-28T00:00:00"},{"id":3,"title":"Учёба","text":"Дочитать конспект по ASP.NET Core","created_at":"2026-10-29T00:00:00"}]
+## Запуск
 
-docker logs notes-service-container — видно, что сервис слушает нужный порт:
+Нужен Docker Desktop или Docker Engine с Docker Compose.
 
-warn: Microsoft.AspNetCore.Hosting.Diagnostics[15]
-      Overriding HTTP_PORTS '8080' and HTTPS_PORTS ''. Binding to values defined by URLS instead 'http://0.0.0.0:8080'.
-info: Microsoft.Hosting.Lifetime[14]
-      Now listening on: http://0.0.0.0:8080
-info: Microsoft.Hosting.Lifetime[0]
-      Application started. Press Ctrl+C to shut down.
-info: Microsoft.Hosting.Lifetime[0]
-      Hosting environment: Production
-info: Microsoft.Hosting.Lifetime[0]
-      Content root path: /app
+```bash
+copy .env.example .env
+docker compose up --build -d
+docker compose ps
+```
 
-## Что ещё пригодится
+После запуска:
 
-docker stop notes-service-container — остановить контейнер
-docker rm notes-service-container — удалить, чтобы запустить заново
-docker images — проверить, что образ на месте
+- `notes-api` — http://localhost:8091
+- `search-api` — http://localhost:8092
+- `export-api` — http://localhost:8093
+
+Проверка:
+
+```bash
+curl http://localhost:8091/health
+curl http://localhost:8091/notes
+curl "http://localhost:8092/search?q=API"
+curl http://localhost:8093/export/markdown
+```
+
+## Примеры запросов
+
+Создать заметку:
+
+```bash
+curl -X POST http://localhost:8091/notes \
+  -H "Content-Type: application/json" \
+  -d "{\"title\":\"Список дел\",\"body\":\"Проверить API и дописать README\",\"tags\":[\"работа\",\"планы\"]}"
+```
+
+Обновить заметку:
+
+```bash
+curl -X PUT http://localhost:8091/notes/1 \
+  -H "Content-Type: application/json" \
+  -d "{\"title\":\"План на неделю\",\"body\":\"Созвон, макеты, задачи по API\",\"tags\":[\"работа\",\"планы\"]}"
+```
+
+Поиск по тегу:
+
+```bash
+curl http://localhost:8092/search/tag/идеи
+```
+
+Экспорт одной заметки:
+
+```bash
+curl http://localhost:8093/export/note/2
+```
+
+Готовые запросы также лежат в `examples/requests.http` и `examples/curl.sh`.
+
+## Проверка сохранения данных
+
+Данные PostgreSQL лежат в именованном томе `db_data`. После перезапуска контейнеров они остаются:
+
+```bash
+docker compose restart
+curl http://localhost:8091/notes
+```
+
+Полностью остановить систему:
+
+```bash
+docker compose down
+```
+
+Удалить и контейнеры, и данные:
+
+```bash
+docker compose down -v
+```
+
+`down -v` удаляет том `db_data`, используйте его только если нужно начать с чистого листа.
+
+## Структура проекта
+
+```text
+notes-service/
+  docker-compose.yml
+  .env.example
+  db/
+    init.sql
+  services/
+    notes-api/
+      NotesApi.csproj
+      Program.cs
+      Dockerfile
+    search-api/
+      SearchApi.csproj
+      Program.cs
+      Dockerfile
+    export-api/
+      ExportApi.csproj
+      Program.cs
+      Dockerfile
+  docs/
+    architecture.drawio
+    architecture.png
+    demo-output.txt
+  examples/
+    requests.http
+    curl.sh
+```
+
+## Технологии
+
+- C# / .NET 8
+- ASP.NET Core Minimal API
+- PostgreSQL 16
+- Npgsql
+- Docker, Docker Compose
+
+## Вывод проверки
+
+Текстовый вывод запуска и проверки API лежит в `docs/demo-output.txt`. Там же команды `docker compose ps`, ответы `curl` и проверка сохранения данных после перезапуска.

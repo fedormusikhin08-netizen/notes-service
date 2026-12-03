@@ -1,0 +1,84 @@
+name: notes-service
+
+services:
+  db:
+    image: postgres:16
+    container_name: notes-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-notes}
+      POSTGRES_USER: ${POSTGRES_USER:-notes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-notespass}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-notes} -d ${POSTGRES_DB:-notes}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - notes-net
+
+  notes-api:
+    build: ./services/notes-api
+    container_name: notes-api
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8080
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-notes};Username=${POSTGRES_USER:-notes};Password=${POSTGRES_PASSWORD:-notespass}"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8091:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - notes-net
+
+  search-api:
+    build: ./services/search-api
+    container_name: search-api
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8080
+      NOTES_API_URL: http://notes-api:8080
+    depends_on:
+      notes-api:
+        condition: service_healthy
+    ports:
+      - "8092:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - notes-net
+
+  export-api:
+    build: ./services/export-api
+    container_name: export-api
+    environment:
+      ASPNETCORE_URLS: http://0.0.0.0:8080
+      NOTES_API_URL: http://notes-api:8080
+    depends_on:
+      notes-api:
+        condition: service_healthy
+    ports:
+      - "8093:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - notes-net
+
+volumes:
+  db_data:
+
+networks:
+  notes-net:
+    driver: bridge

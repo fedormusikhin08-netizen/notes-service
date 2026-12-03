@@ -1,0 +1,85 @@
+# Проверка notes-service
+
+## docker compose ps
+
+```text
+NAME         IMAGE                      COMMAND                  SERVICE      CREATED          STATUS                    PORTS
+export-api   notes-service-export-api   "dotnet ExportApi.dll"   export-api   30 seconds ago   Up 13 seconds (healthy)   0.0.0.0:8093->8080/tcp, [::]:8093->8080/tcp
+notes-api    notes-service-notes-api    "dotnet NotesApi.dll"    notes-api    32 seconds ago   Up 21 seconds (healthy)   0.0.0.0:8091->8080/tcp, [::]:8091->8080/tcp
+notes-db     postgres:16                "docker-entrypoint.s…"   db           33 seconds ago   Up 27 seconds (healthy)   5432/tcp
+search-api   notes-service-search-api   "dotnet SearchApi.dll"   search-api   30 seconds ago   Up 14 seconds (healthy)   0.0.0.0:8092->8080/tcp, [::]:8092->8080/tcp
+```
+
+## health
+
+```text
+$ curl http://localhost:8091/health
+{"status":"ok","service":"notes-api"}
+```
+
+## Список заметок
+
+```text
+$ curl http://localhost:8091/notes
+[{"id":4,"title":"Рецепт сырников","body":"Творог 400 г, яйцо, две ложки муки, сахар по вкусу. Жарить на среднем огне по 3 минуты с каждой стороны.","tags":["дом","еда"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":3,"title":"Книги на осень","body":"Дочитать «Чистый код», начать «Проектирование систем» и вернуться к заметкам по алгоритмам.","tags":["чтение"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":2,"title":"Идеи для пет-проекта","body":"Сервис заметок с поиском по тегам и экспортом в Markdown. Можно добавить напоминания и общий доступ.","tags":["идеи","код"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":1,"title":"План на неделю","body":"Созвон с командой во вторник, проверка макетов в среду, в четверг разобрать задачи по API.","tags":["работа","планы"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"}]
+```
+
+## Создание заметки
+
+```text
+$ curl -X POST http://localhost:8091/notes -H "Content-Type: application/json" --data-binary @body.json
+{"id":5,"title":"Список дел","body":"Проверить API и дописать README","tags":["работа","планы"],"created_at":"2026-12-04T11:51:13.784395Z","updated_at":"2026-12-04T11:51:13.784395Z"}
+```
+
+## Поиск по тексту
+
+```text
+$ curl "http://localhost:8092/search?q=API"
+{"query":"API","total":2,"items":[{"id":5,"title":"Список дел","snippet":"Проверить API и дописать README","tags":["работа","планы"]},{"id":1,"title":"План на неделю","snippet":"…в четверг разобрать задачи по API.","tags":["работа","планы"]}]}
+```
+
+## Поиск по тегу
+
+```text
+$ curl "http://localhost:8092/search/tag/идеи"
+{"tag":"идеи","total":1,"items":[{"id":2,"title":"Идеи для пет-проекта","tags":["идеи","код"]}]}
+```
+
+## Экспорт одной заметки
+
+```text
+$ curl http://localhost:8093/export/note/5
+# Мои заметки
+
+Всего заметок: 1
+
+## Список дел
+
+Теги: работа, планы
+Обновлено: 2026-12-04 11:51
+
+Проверить API и дописать README
+
+---
+```
+
+## Перезапуск
+
+```text
+$ docker compose restart
+ Container search-api Restarting
+ Container notes-api Restarting
+ Container notes-db Restarting
+ Container export-api Restarting
+ Container notes-api Started
+ Container search-api Started
+ Container export-api Started
+ Container notes-db Started
+```
+
+## Список заметок после перезапуска
+
+```text
+$ curl http://localhost:8091/notes
+[{"id":5,"title":"Список дел","body":"Проверить API и дописать README","tags":["работа","планы"],"created_at":"2026-12-04T11:51:13.784395Z","updated_at":"2026-12-04T11:51:13.784395Z"},{"id":4,"title":"Рецепт сырников","body":"Творог 400 г, яйцо, две ложки муки, сахар по вкусу. Жарить на среднем огне по 3 минуты с каждой стороны.","tags":["дом","еда"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":3,"title":"Книги на осень","body":"Дочитать «Чистый код», начать «Проектирование систем» и вернуться к заметкам по алгоритмам.","tags":["чтение"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":2,"title":"Идеи для пет-проекта","body":"Сервис заметок с поиском по тегам и экспортом в Markdown. Можно добавить напоминания и общий доступ.","tags":["идеи","код"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"},{"id":1,"title":"План на неделю","body":"Созвон с командой во вторник, проверка макетов в среду, в четверг разобрать задачи по API.","tags":["работа","планы"],"created_at":"2026-12-04T11:49:49.87612Z","updated_at":"2026-12-04T11:49:49.87612Z"}]
+```

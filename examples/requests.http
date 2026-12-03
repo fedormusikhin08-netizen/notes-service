@@ -1,0 +1,44 @@
+@notes = http://localhost:8091
+@search = http://localhost:8092
+@export = http://localhost:8093
+
+### health
+GET {{notes}}/health
+
+### список заметок
+GET {{notes}}/notes
+
+### одна заметка
+GET {{notes}}/notes/1
+
+### создать заметку
+POST {{notes}}/notes
+Content-Type: application/json
+
+{
+  "title": "Список дел",
+  "body": "Проверить API и дописать README",
+  "tags": ["работа", "планы"]
+}
+
+### обновить заметку
+PUT {{notes}}/notes/1
+Content-Type: application/json
+
+{
+  "title": "План на неделю",
+  "body": "Созвон, макеты, задачи по API",
+  "tags": ["работа", "планы"]
+}
+
+### поиск по тексту
+GET {{search}}/search?q=API
+
+### поиск по тегу
+GET {{search}}/search/tag/идеи
+
+### экспорт всех заметок
+GET {{export}}/export/markdown
+
+### экспорт одной заметки
+GET {{export}}/export/note/2
