@@ -1,5 +1,17 @@
 # Проверка notes-service
 
+## Запуск
+
+```text
+$ docker compose up -d
+ Container notes-db Running
+ Container notes-api Running
+ Container search-api Running
+ Container export-api Running
+ Container notes-db Healthy
+ Container notes-api Healthy
+```
+
 ## docker compose ps
 
 ```text
